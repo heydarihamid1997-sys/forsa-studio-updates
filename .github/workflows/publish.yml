@@ -1,0 +1,27 @@
+name: publish
+# Takes finished installers from short-lived addresses, checks them against the signed list and puts them into Releases.
+on:
+  workflow_dispatch:
+    inputs:
+      version: { required: true }
+      light: { required: true }
+      full: { required: true }
+      list: { required: true, description: 'latest.json, base64' }
+      signature: { required: true }
+permissions: { contents: write }
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}', V: '${{ inputs.version }}', LIGHT: '${{ inputs.light }}', FULL: '${{ inputs.full }}', LIST: '${{ inputs.list }}', SIG: '${{ inputs.signature }}' }
+    steps:
+      - run: |
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          for u in "$LIGHT" "$FULL"; do echo "::add-mask::$u"; [[ "$u" == https://release-assets.githubusercontent.com/* ]] || exit 1; done
+          mkdir out && cd out
+          base64 -d <<< "$LIST" > latest.json; printf %s "$SIG" > latest.json.sig
+          curl -sSfL -o "ForsaCrawlerStudio-Setup-Light-$V.exe" "$LIGHT"
+          curl -sSfL -o "ForsaCrawlerStudio-Setup-$V.exe" "$FULL"
+          jq -r '.files[] | "\(.sha256)  \(.name)"' latest.json | sha256sum -c -
+          gh release delete "v$V" --yes 2>/dev/null || true
+          gh release create "v$V" ./* --latest --title "FORSA Studio $V" --notes "نسخهٔ $V. فایل Light برای سرور است."
